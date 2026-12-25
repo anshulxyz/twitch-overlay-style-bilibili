@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Twitch Danmaku (Bullet Chat) Overlay</title>
+  <link rel="stylesheet" href="/index.css">
+</head>
+<body>
+  <!-- Fullscreen container where all floating danmaku elements are mounted -->
+  <div id="danmaku-container" aria-live="polite"></div>
+
+  <!-- A micro-control overlay for easy testing, transparent background info, and visual check -->
+  <div id="control-overlay">
+    <div class="status-badge">
+      <span class="pulse-dot"></span>
+      <span id="status-text">Connecting to server...</span>
+    </div>
+    <button id="test-btn">Simulate Chat Message</button>
+  </div>
+
+  <script src="/client.js"></script>
+</body>
+</html>

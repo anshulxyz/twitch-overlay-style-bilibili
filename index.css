@@ -1,0 +1,156 @@
+/* -------------------------------------------------------------
+ * Clean Minimalist Bilibili Danmaku Overlay
+ * ------------------------------------------------------------- */
+
+/* Modern Typography */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700&display=swap');
+
+:root {
+  --font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  --bg-color: transparent; /* Transparent background by default */
+  --text-primary: #ffffff;
+  --glass-bg: rgba(255, 255, 255, 0.05);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glow-green: #00f2fe;
+}
+
+/* Base Styles */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body, html {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-color);
+  font-family: var(--font-family);
+  color: var(--text-primary);
+  user-select: none;
+}
+
+/* Allow OBS to capture with perfect transparency if transparent query param is active */
+body.transparent {
+  background-color: transparent !important;
+}
+
+/* Danmaku Viewport Container */
+#danmaku-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 85%; /* Leave bottom space for controls */
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+
+/* Flying Danmaku Item */
+.danmaku-item {
+  position: absolute;
+  white-space: nowrap;
+  font-weight: 700;
+  font-size: 2rem;
+  line-height: 1.2;
+  will-change: transform;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  
+  /* Heavy multi-layer text outline and shadow for maximum readability over any background */
+  text-shadow: 
+    -2px -2px 0px #000000,  
+     2px -2px 0px #000000,
+    -2px  2px 0px #000000,  
+     2px  2px 0px #000000,
+     0px  3px 6px rgba(0, 0, 0, 0.9);
+}
+
+.danmaku-item .user {
+  opacity: 0.95;
+}
+
+.danmaku-item .msg {
+  color: #ffffff;
+}
+
+/* Control Overlay at the bottom */
+#control-overlay {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: var(--glass-bg);
+  border: 2px solid var(--glass-border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 8px 16px;
+  border-radius: 50px;
+  z-index: 10;
+  opacity: 0.8;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+#control-overlay:hover {
+  opacity: 1;
+}
+
+/* Status Indicator */
+.status-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #ff3b30; /* Red by default */
+  box-shadow: 0 0 8px #ff3b30;
+}
+
+.pulse-dot.connected {
+  background-color: #34c759; /* Green when connected */
+  box-shadow: 0 0 8px #34c759;
+  animation: pulse 1.8s infinite;
+}
+
+@keyframes pulse {
+  0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(52, 199, 89, 0.7); }
+  70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(52, 199, 89, 0); }
+  100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(52, 199, 89, 0); }
+}
+
+/* Button Styling */
+#test-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #fff;
+  padding: 6px 16px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+#test-btn:hover {
+  background: #ffffff;
+  color: #000000;
+  transform: translateY(-1px);
+}
+
+#test-btn:active {
+  transform: translateY(0);
+}
