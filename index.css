@@ -2,19 +2,14 @@
  * Clean Minimalist Bilibili Danmaku Overlay
  * ------------------------------------------------------------- */
 
-/* Modern Typography */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700&display=swap');
-
 :root {
-  --font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  --bg-color: transparent; /* Transparent background by default */
+  --font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --bg-color: transparent;
   --text-primary: #ffffff;
   --glass-bg: rgba(255, 255, 255, 0.05);
   --glass-border: rgba(255, 255, 255, 0.08);
-  --glow-green: #00f2fe;
 }
 
-/* Base Styles */
 * {
   box-sizing: border-box;
   margin: 0;
@@ -31,11 +26,6 @@ body, html {
   user-select: none;
 }
 
-/* Allow OBS to capture with perfect transparency if transparent query param is active */
-body.transparent {
-  background-color: transparent !important;
-}
-
 /* Danmaku Viewport Container */
 #danmaku-container {
   position: absolute;
@@ -48,6 +38,10 @@ body.transparent {
   z-index: 1;
 }
 
+body.transparent #danmaku-container {
+  height: 100%;
+}
+
 /* Flying Danmaku Item */
 .danmaku-item {
   position: absolute;
@@ -57,25 +51,14 @@ body.transparent {
   line-height: 1.2;
   will-change: transform;
   pointer-events: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  
-  /* Heavy multi-layer text outline and shadow for maximum readability over any background */
-  text-shadow: 
-    -2px -2px 0px #000000,  
-     2px -2px 0px #000000,
-    -2px  2px 0px #000000,  
-     2px  2px 0px #000000,
-     0px  3px 6px rgba(0, 0, 0, 0.9);
+
+  /* Single-pass stroke outline: sharper and cheaper than stacked text-shadow */
+  -webkit-text-stroke: 3px #000000;
+  paint-order: stroke fill;
 }
 
 .danmaku-item .user {
   opacity: 0.95;
-}
-
-.danmaku-item .msg {
-  color: #ffffff;
 }
 
 /* Control Overlay at the bottom */
@@ -116,12 +99,12 @@ body.transparent {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background-color: #ff3b30; /* Red by default */
+  background-color: #ff3b30;
   box-shadow: 0 0 8px #ff3b30;
 }
 
 .pulse-dot.connected {
-  background-color: #34c759; /* Green when connected */
+  background-color: #34c759;
   box-shadow: 0 0 8px #34c759;
   animation: pulse 1.8s infinite;
 }
