@@ -50,7 +50,7 @@ A lightweight Bun/TypeScript app that connects anonymously to a Twitch channel's
 | Option | Location | Default | Description |
 | --- | --- | --- | --- |
 | `CHANNEL` | Environment variable | Required | Twitch channel to monitor |
-| Port | `index.ts` | `3000` | Local HTTP/WebSocket server port |
+| `PORT` | Environment variable | `3000` | Local HTTP/WebSocket server port |
 | `click.mp3` | Project root | None (required by user) | Your own audio file played on each chat message |
 | `recurring.json` | Project root | Optional | Periodic `⚠️` overlay messages |
 
