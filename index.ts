@@ -1,90 +1,103 @@
 import { type ServerWebSocket } from "bun";
 
-const CHANNEL = process.env.CHANNEL?.trim();
+const CHANNEL = process.env.CHANNEL?.trim().toLowerCase();
 if (!CHANNEL) {
   console.error("Error: CHANNEL environment variable is required (e.g., CHANNEL=your_channel bun run index.ts)");
   process.exit(1);
 }
-const SOUND_FILE = 'click.mp3'; // Ensure this file exists in your folder!
 
-async function playSound() {
+const PORT = Number(process.env.PORT) || 3000;
+const SOUND_FILE = "click.mp3";
+const SOUND_PLAYER = process.platform === "darwin" ? "afplay" : "aplay";
+const HAS_SOUND_FILE = await Bun.file(SOUND_FILE).exists();
+
+if (!HAS_SOUND_FILE) {
+  console.warn(`Warning: ${SOUND_FILE} not found; sound alerts are disabled.`);
+}
+
+function playSound() {
+  if (!HAS_SOUND_FILE) return;
   try {
-    if (process.platform === "darwin") {
-      await Bun.spawn(["afplay", SOUND_FILE]);
-    } else {
-      // Linux (requires 'aplay' or 'paplay' which are standard)
-      await Bun.spawn(["aplay", SOUND_FILE]);
-    }
+    Bun.spawn([SOUND_PLAYER, SOUND_FILE], {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
   } catch (err) {
     console.error("Failed to play sound:", err);
   }
 }
 
-// Keep track of connected browser clients
 const clients = new Set<ServerWebSocket<unknown>>();
 
-async function startRecurringMessages() {
-  const recurringFile = './recurring.json';
-  try {
-    const file = Bun.file(recurringFile);
-    if (await file.exists()) {
-      const items = await file.json();
-      for (const item of items) {
-        if (item.text && item.duration) {
-          setInterval(() => {
-            const payload = JSON.stringify({ user: '⚠️', msg: item.text });
-            for (const client of clients) {
-              client.send(payload);
-            }
-          }, item.duration);
-        }
-      }
-      console.log(`⏱️ Started ${items.length} recurring messages from ${recurringFile}`);
-    }
-  } catch (err) {
-    console.error(`Failed to load recurring messages:`, err);
+function broadcast(user: string, msg: string) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({ user, msg });
+  for (const client of clients) {
+    client.send(payload);
   }
 }
+
+async function startRecurringMessages() {
+  const recurringFile = "./recurring.json";
+  try {
+    const file = Bun.file(recurringFile);
+    if (!(await file.exists())) return;
+
+    const items = await file.json();
+    let count = 0;
+    for (const item of items) {
+      if (item?.text && typeof item.duration === "number" && item.duration > 0) {
+        setInterval(() => broadcast("⚠️", item.text), item.duration);
+        count++;
+      }
+    }
+    if (count > 0) {
+      console.log(`⏱️ Started ${count} recurring messages from ${recurringFile}`);
+    }
+  } catch (err) {
+    console.error("Failed to load recurring messages:", err);
+  }
+}
+
+const STATIC_ASSETS = new Map<string, { body: ArrayBuffer; contentType: string }>();
+const ASSET_FILES: Array<[route: string, path: string, contentType: string]> = [
+  ["/", "./index.html", "text/html; charset=utf-8"],
+  ["/index.css", "./index.css", "text/css; charset=utf-8"],
+  ["/client.js", "./client.js", "application/javascript; charset=utf-8"],
+];
+
+for (const [route, path, contentType] of ASSET_FILES) {
+  STATIC_ASSETS.set(route, {
+    body: await Bun.file(path).arrayBuffer(),
+    contentType,
+  });
+}
+const indexHtml = STATIC_ASSETS.get("/");
+if (indexHtml) {
+  STATIC_ASSETS.set("/index.html", indexHtml);
+}
+
 startRecurringMessages();
 
-// Start the Bun server to serve the HTML view and WebSocket
-const server = Bun.serve({
-  port: 3000,
+Bun.serve({
+  port: PORT,
   fetch(req, server) {
-    const url = new URL(req.url);
+    const { pathname } = new URL(req.url);
 
-    if (url.pathname === "/ws") {
-      const upgraded = server.upgrade(req);
-      if (upgraded) {
-        return undefined; // Handled by Bun
-      }
-      return new Response("Upgrade failed", { status: 400 });
+    if (pathname === "/ws") {
+      return server.upgrade(req)
+        ? undefined
+        : new Response("Upgrade failed", { status: 400 });
     }
 
-    if (url.pathname === "/" || url.pathname === "/index.html") {
-      return new Response(Bun.file("./index.html"), {
-        headers: { 
-          "Content-Type": "text/html",
-          "Cache-Control": "no-store, no-cache, must-revalidate"
-        }
-      });
-    }
-
-    if (url.pathname === "/index.css") {
-      return new Response(Bun.file("./index.css"), {
-        headers: { 
-          "Content-Type": "text/css",
-          "Cache-Control": "no-store, no-cache, must-revalidate"
-        }
-      });
-    }
-
-    if (url.pathname === "/client.js") {
-      return new Response(Bun.file("./client.js"), {
-        headers: { 
-          "Content-Type": "application/javascript",
-          "Cache-Control": "no-store, no-cache, must-revalidate"
-        }
+    const asset = STATIC_ASSETS.get(pathname);
+    if (asset) {
+      return new Response(asset.body, {
+        headers: {
+          "Content-Type": asset.contentType,
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
       });
     }
 
@@ -99,51 +112,68 @@ const server = Bun.serve({
       clients.delete(ws);
       console.log(`🔌 Browser client disconnected. Total clients: ${clients.size}`);
     },
-    message(ws, message) {
-      // No incoming messages expected from the client for static channel setup, but standard handler is here
-    }
+    message() {},
+  },
+});
+
+console.log(`🚀 Live Bilibili Danmaku view is running at: http://localhost:${PORT}`);
+
+const IRC_RECONNECT_MS = 3000;
+let ircReconnectTimer: ReturnType<typeof setTimeout> | undefined;
+
+function handleIrcLine(line: string, socket: WebSocket) {
+  if (!line) return;
+
+  if (line.startsWith("PING")) {
+    socket.send("PONG :tmi.twitch.tv");
+    return;
   }
-});
 
-console.log(`🚀 Live Bilibili Danmaku view is running at: http://localhost:3000`);
+  // Standard anonymous Twitch IRC format: ":user!user@user.tmi.twitch.tv PRIVMSG #channel :message"
+  const privmsgIdx = line.indexOf(" PRIVMSG ");
+  if (privmsgIdx === -1) return;
 
-// Connect to Twitch IRC
-const socket = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+  const prefix = line.slice(0, privmsgIdx);
+  const rest = line.slice(privmsgIdx + 9);
+  const msgIdx = rest.indexOf(" :");
+  if (msgIdx === -1) return;
 
-socket.addEventListener('open', () => {
-    socket.send('PASS SCHMOOPIE'); 
-    socket.send('NICK justinfan12345'); 
-    socket.send(`JOIN #${CHANNEL.toLowerCase()}`);
+  const bangIdx = prefix.indexOf("!");
+  const user = bangIdx > 1 ? prefix.slice(1, bangIdx) : "User";
+  const cleanMsg = rest.slice(msgIdx + 2).trim();
+
+  playSound();
+  console.log(`[${new Date().toLocaleTimeString()}] ${user}: ${cleanMsg}`);
+  broadcast(user, cleanMsg);
+}
+
+function connectTwitchIrc() {
+  clearTimeout(ircReconnectTimer);
+  const socket = new WebSocket("wss://irc-ws.chat.twitch.tv:443");
+
+  socket.addEventListener("open", () => {
+    socket.send("PASS SCHMOOPIE");
+    socket.send("NICK justinfan12345");
+    socket.send(`JOIN #${CHANNEL}`);
     console.log(`🔊 Monitoring #${CHANNEL} with sound alerts enabled!`);
-});
+  });
 
-socket.addEventListener('message', (event) => {
-    const raw = typeof event.data === 'string' ? event.data : String(event.data);
-
-    // Stay connected
-    if (raw.startsWith('PING')) {
-        socket.send('PONG :tmi.twitch.tv');
-        return;
+  socket.addEventListener("message", (event) => {
+    const raw = typeof event.data === "string" ? event.data : String(event.data);
+    for (const line of raw.split("\r\n")) {
+      handleIrcLine(line, socket);
     }
+  });
 
-    // On every new message
-    if (raw.includes('PRIVMSG')) {
-        // Play the sound!
-        playSound();
+  socket.addEventListener("close", () => {
+    console.warn(`Twitch IRC disconnected. Reconnecting in ${IRC_RECONNECT_MS / 1000}s...`);
+    clearTimeout(ircReconnectTimer);
+    ircReconnectTimer = setTimeout(connectTwitchIrc, IRC_RECONNECT_MS);
+  });
 
-        // Parse Twitch IRC message format
-        const user = raw.match(/:(\w+)!/)?.[1] || "User";
-        const msgMatch = raw.split('PRIVMSG')[1]?.split(':');
-        const msg = msgMatch ? msgMatch.slice(1).join(':') : "";
-        const cleanMsg = msg.trim();
+  socket.addEventListener("error", (err) => {
+    console.error("Twitch IRC error:", err);
+  });
+}
 
-        console.log(`[${new Date().toLocaleTimeString()}] ${user}: ${cleanMsg}`);
-
-        // Broadcast to all connected web clients
-        const payload = JSON.stringify({ user, msg: cleanMsg });
-        for (const client of clients) {
-            client.send(payload);
-        }
-    }
-});
-
+connectTwitchIrc();
