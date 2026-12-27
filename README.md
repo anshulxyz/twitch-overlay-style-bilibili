@@ -1,6 +1,6 @@
 # twitch-chat-alert
 
-A lightweight Bun/TypeScript app that connects anonymously to a Twitch channel's IRC chat, plays a local sound alert on each incoming message, and broadcasts messages to a Bilibili-style **danmaku (bullet chat)** browser overlay designed for OBS.
+A lightweight Node.js/TypeScript app that connects anonymously to a Twitch channel's IRC chat, plays a local sound alert on each incoming message, and broadcasts messages to a Bilibili-style **danmaku (bullet chat)** browser overlay designed for OBS.
 
 ## Features
 
@@ -13,7 +13,8 @@ A lightweight Bun/TypeScript app that connects anonymously to a Twitch channel's
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) (created with v1.2.17)
+- [Node.js](https://nodejs.org) (v23.6+ for native TypeScript execution without flags; tested on v26.14.0)
+- npm
 - A local audio player:
   - **macOS**: `afplay` (built in)
   - **Linux**: `aplay` (note: `aplay` typically supports uncompressed formats like WAV rather than MP3)
@@ -23,7 +24,7 @@ A lightweight Bun/TypeScript app that connects anonymously to a Twitch channel's
 1. Install dependencies:
 
    ```bash
-   bun install
+   npm install
    ```
 
 2. Add your own sound effect named **`click.mp3`** in the project root (not included in this repository).
@@ -31,13 +32,19 @@ A lightweight Bun/TypeScript app that connects anonymously to a Twitch channel's
 3. Run the server with `CHANNEL` set to your Twitch username:
 
    ```bash
-   CHANNEL=your_channel bun run index.ts
+   CHANNEL=your_channel npm start
    ```
 
    You can also use the Makefile:
 
    ```bash
    CHANNEL=your_channel make run
+   ```
+
+   You can also type-check with:
+
+   ```bash
+   npm run typecheck
    ```
 
 4. Open the overlay in your browser:
@@ -51,7 +58,7 @@ A lightweight Bun/TypeScript app that connects anonymously to a Twitch channel's
 | --- | --- | --- | --- |
 | `CHANNEL` | Environment variable | Required | Twitch channel to monitor |
 | `PORT` | Environment variable | `3000` | Local HTTP/WebSocket server port |
-| `click.mp3` | Project root | None (required by user) | Your own audio file played on each chat message |
+| `click.mp3` | Project root | Optional | Your own audio file played on each chat message (sound alerts are disabled with a warning if missing) |
 | `recurring.json` | Project root | Optional | Periodic `⚠️` overlay messages |
 
 ### Recurring Messages (`recurring.json`)
@@ -79,10 +86,11 @@ Add an array of objects with `text` and `duration` (in milliseconds):
 
 ## Project Structure
 
-- `index.ts` — Bun HTTP/WebSocket server, Twitch IRC client, sound playback, and recurring message scheduler
+- `index.ts` — Node.js HTTP/`ws` WebSocket server, Twitch IRC client (auto-reconnects every 3s), sound playback, and recurring message scheduler
 - `index.html` — Overlay markup and control bar
 - `client.js` — WebSocket client (auto-reconnects every 3s), lane allocator, and danmaku animation engine
 - `index.css` — Transparent viewport and overlay styling
 - `recurring.json` — Scheduled reminder messages
 - `click.mp3` — Your own notification sound effect (not included; ignored by git)
+- `package.json` / `package-lock.json` — npm scripts (`start`, `typecheck`) and dependencies (`ws`)
 - `Makefile` — Shortcut to run the app (`make run`)
