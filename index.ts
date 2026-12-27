@@ -59,6 +59,8 @@ function broadcast(user: string, msg: string) {
   }
 }
 
+const recurringTimers: ReturnType<typeof setInterval>[] = [];
+
 function startRecurringMessages() {
   const recurringFile = "./recurring.json";
   if (!existsSync(recurringFile)) return;
@@ -68,7 +70,7 @@ function startRecurringMessages() {
     let count = 0;
     for (const item of items) {
       if (item?.text && typeof item.duration === "number" && item.duration > 0) {
-        setInterval(() => broadcast("⚠️", item.text), item.duration);
+        recurringTimers.push(setInterval(() => broadcast("⚠️", item.text), item.duration));
         count++;
       }
     }
@@ -147,6 +149,8 @@ server.listen(PORT, () => {
 
 const IRC_RECONNECT_MS = 3000;
 let ircReconnectTimer: ReturnType<typeof setTimeout> | undefined;
+let currentIrcSocket: WebSocket | undefined;
+let shuttingDown = false;
 
 function handleIrcLine(line: string, socket: WebSocket) {
   if (!line) return;
@@ -175,9 +179,11 @@ function handleIrcLine(line: string, socket: WebSocket) {
 }
 
 function connectTwitchIrc() {
+  if (shuttingDown) return;
   clearTimeout(ircReconnectTimer);
   broadcastStatus("connecting");
   const socket = new WebSocket("wss://irc-ws.chat.twitch.tv:443");
+  currentIrcSocket = socket;
 
   socket.addEventListener("open", () => {
     socket.send("PASS SCHMOOPIE");
@@ -195,6 +201,7 @@ function connectTwitchIrc() {
   });
 
   socket.addEventListener("close", () => {
+    if (shuttingDown) return;
     broadcastStatus("disconnected");
     console.warn(`Twitch IRC disconnected. Reconnecting in ${IRC_RECONNECT_MS / 1000}s...`);
     clearTimeout(ircReconnectTimer);
@@ -202,8 +209,44 @@ function connectTwitchIrc() {
   });
 
   socket.addEventListener("error", (err) => {
-    console.error("Twitch IRC error:", err);
+    if (!shuttingDown) {
+      console.error("Twitch IRC error:", err);
+    }
   });
 }
+
+function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\n🛑 Received ${signal}, shutting down...`);
+
+  clearTimeout(ircReconnectTimer);
+  for (const timer of recurringTimers) {
+    clearInterval(timer);
+  }
+  recurringTimers.length = 0;
+
+  if (currentIrcSocket && currentIrcSocket.readyState !== WebSocket.CLOSED) {
+    currentIrcSocket.close();
+  }
+
+  for (const client of clients) {
+    client.close();
+  }
+  clients.clear();
+
+  const forceExit = setTimeout(() => process.exit(0), 2000);
+  forceExit.unref();
+
+  wss.close(() => {
+    server.close(() => {
+      clearTimeout(forceExit);
+      process.exit(0);
+    });
+  });
+}
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 connectTwitchIrc();
