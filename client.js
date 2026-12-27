@@ -8,12 +8,35 @@ const pulseDot = document.querySelector('.pulse-dot');
 const testBtn = document.getElementById('test-btn');
 const controlOverlay = document.getElementById('control-overlay');
 
-// Check URL parameters for OBS / transparent mode
+// Check URL parameters for OBS / transparent mode and outline customization
 const urlParams = new URLSearchParams(window.location.search);
 const isObsMode = urlParams.get('transparent') === 'true' || urlParams.get('obs') === 'true';
 if (isObsMode) {
   document.body.classList.add('transparent');
   controlOverlay.style.display = 'none';
+}
+
+const outlineColorParam = urlParams.get('outlineColor')?.trim();
+const outlineWidthParam = urlParams.get('outlineWidth')?.trim();
+if (outlineColorParam) {
+  if (outlineColorParam.toLowerCase() === 'none') {
+    document.documentElement.style.setProperty('--outline-width', '0px');
+  } else {
+    const color = /^[0-9a-f]{3,8}$/i.test(outlineColorParam)
+      ? `#${outlineColorParam}`
+      : outlineColorParam;
+    document.documentElement.style.setProperty('--outline-color', color);
+    if (!outlineWidthParam) {
+      document.documentElement.style.setProperty('--outline-width', '3px');
+    }
+  }
+}
+
+if (outlineWidthParam) {
+  const width = /^\d+(\.\d+)?$/.test(outlineWidthParam)
+    ? `${outlineWidthParam}px`
+    : outlineWidthParam;
+  document.documentElement.style.setProperty('--outline-width', width);
 }
 
 // Memoized HSL username colors for high visibility on dark backgrounds
@@ -31,47 +54,75 @@ function getTwitchColor(username) {
   return color;
 }
 
-// Danmaku lane management (avoids vertical overlap)
-const LANE_HEIGHT = 42;
+// Danmaku lane management (avoids horizontal and vertical overlap)
+const LANE_HEIGHT = 50; // 32px font * 1.2 line-height + vertical breathing room
+const HORIZONTAL_GAP_PX = 64;
+const AVG_CHAR_WIDTH_PX = 20;
 const SPEED_MULTIPLIER = 1.25; // >1 is faster, <1 is slower
 const BASE_DURATION_SEC = 20.0;
 let viewportWidth = window.innerWidth;
 let totalLanes = 10;
-const laneOccupancy = [];
+const lanes = []; // { exitAt: number, tailClearAt: number, speed: number }
 
 function updateLayout() {
   viewportWidth = window.innerWidth;
   const containerHeight = container.clientHeight || window.innerHeight * (isObsMode ? 1 : 0.85);
   totalLanes = Math.max(3, Math.floor(containerHeight / LANE_HEIGHT));
 
-  while (laneOccupancy.length < totalLanes) {
-    laneOccupancy.push(0);
+  while (lanes.length < totalLanes) {
+    lanes.push({ exitAt: 0, tailClearAt: 0, speed: 0 });
   }
 }
 window.addEventListener('resize', updateLayout);
 updateLayout();
 
-function allocateLane() {
+function allocateLane(estWidth, durationMs, speed) {
   const now = Date.now();
+  const tailClearMs = (estWidth + HORIZONTAL_GAP_PX) / speed;
+  const exitAt = now + durationMs;
 
+  // 1. Pick randomly among completely empty lanes (previous message has left the screen)
+  const emptyLanes = [];
   for (let i = 0; i < totalLanes; i++) {
-    if (laneOccupancy[i] < now) {
-      laneOccupancy[i] = now + 2500;
-      return i;
+    if (lanes[i].exitAt <= now) {
+      emptyLanes.push(i);
     }
   }
-
-  let earliestLane = 0;
-  let minTime = laneOccupancy[0];
-  for (let i = 1; i < totalLanes; i++) {
-    if (laneOccupancy[i] < minTime) {
-      minTime = laneOccupancy[i];
-      earliestLane = i;
-    }
+  if (emptyLanes.length > 0) {
+    const chosen = emptyLanes[Math.floor(Math.random() * emptyLanes.length)];
+    lanes[chosen] = { exitAt, tailClearAt: now + tailClearMs, speed };
+    return chosen;
   }
 
-  laneOccupancy[earliestLane] = Math.max(minTime, now) + 2000;
-  return earliestLane;
+  // 2. Pick randomly among lanes whose tail has cleared and won't be caught up to
+  const readyLanes = [];
+  let bestLane = 0;
+  let earliestReady = Infinity;
+  for (let i = 0; i < totalLanes; i++) {
+    const lane = lanes[i];
+    const catchupSafeAt = speed > lane.speed ? lane.exitAt : lane.tailClearAt;
+    const readyAt = Math.max(lane.tailClearAt, catchupSafeAt);
+    if (readyAt <= now) {
+      readyLanes.push(i);
+    }
+    if (readyAt < earliestReady) {
+      earliestReady = readyAt;
+      bestLane = i;
+    }
+  }
+  if (readyLanes.length > 0) {
+    const chosen = readyLanes[Math.floor(Math.random() * readyLanes.length)];
+    lanes[chosen] = { exitAt, tailClearAt: now + tailClearMs, speed };
+    return chosen;
+  }
+
+  // 3. All lanes busy: pick the one that frees up soonest
+  lanes[bestLane] = {
+    exitAt: Math.max(lanes[bestLane].exitAt, exitAt),
+    tailClearAt: Math.max(earliestReady, now) + tailClearMs,
+    speed,
+  };
+  return bestLane;
 }
 
 function spawnDanmaku(user, msg) {
@@ -86,13 +137,17 @@ function spawnDanmaku(user, msg) {
   danmaku.appendChild(userSpan);
   danmaku.appendChild(document.createTextNode(`: ${msg}`));
 
-  const laneIndex = allocateLane();
-  danmaku.style.top = `${laneIndex * LANE_HEIGHT + 10}px`;
-  container.appendChild(danmaku);
-
   // Longer messages travel slightly faster to clear the screen
   const lengthFactor = Math.min(msg.length / 50, 1.5);
   const durationMs = (Math.max(12.0, BASE_DURATION_SEC - lengthFactor * 4.0) / SPEED_MULTIPLIER) * 1000;
+
+  // Estimate width from character count to keep animations layout-read-free
+  const estWidth = Math.max(120, (user.length + msg.length + 2) * AVG_CHAR_WIDTH_PX);
+  const speed = (viewportWidth + estWidth) / durationMs;
+
+  const laneIndex = allocateLane(estWidth, durationMs, speed);
+  danmaku.style.top = `${laneIndex * LANE_HEIGHT + 10}px`;
+  container.appendChild(danmaku);
 
   // Compositor-only animation: translate3d(-100%) clears the element's own width with zero layout read
   const animation = danmaku.animate(
