@@ -5,7 +5,9 @@
 :root {
   --font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --bg-color: transparent;
-  --text-primary: #ffffff;
+  --text-primary: #ffff00;
+  --outline-color: #ffffff;
+  --outline-width: 0px;
   --glass-bg: rgba(255, 255, 255, 0.05);
   --glass-border: rgba(255, 255, 255, 0.08);
 }
@@ -53,12 +55,13 @@ body.transparent #danmaku-container {
   pointer-events: none;
 
   /* Single-pass stroke outline: sharper and cheaper than stacked text-shadow */
-  -webkit-text-stroke: 3px #000000;
+  -webkit-text-stroke: var(--outline-width) var(--outline-color);
   paint-order: stroke fill;
 }
 
 .danmaku-item .user {
   opacity: 0.95;
+  -webkit-text-stroke: 0px transparent;
 }
 
 /* Control Overlay at the bottom */
