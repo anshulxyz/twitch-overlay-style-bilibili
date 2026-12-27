@@ -6,7 +6,7 @@ Candidate improvements that fit `twitch-chat-alert`'s lean, read-only design.
 
 - [ ] **Twitch IRCv3 tags (`CAP REQ :twitch.tv/tags`)** — Use each chatter's real Twitch username color, display name, and badges (mod/sub/VIP/broadcaster) instead of hashed colors. Still read-only and requires no OAuth token.
 - [ ] **Emote rendering** — Parse the IRCv3 `emotes=` tag and render Twitch CDN emote images inline inside danmaku messages.
-- [ ] **True collision-free lane allocation** — Replace the fixed `2500ms`/`2000ms` cooldowns in `allocateLane()` with width/velocity-based clear timestamps so fast short messages cannot catch up to slow long messages.
+- [x] **True collision-free lane allocation** — Replace the fixed `2500ms`/`2000ms` cooldowns in `allocateLane()` with width/velocity-based clear timestamps so fast short messages cannot catch up to slow long messages.
 - [ ] **URL query-param customization for OBS** — Support options like `?speed=1.5&fontSize=24&opacity=0.9&maxLanes=8` directly in the OBS Browser Source URL without editing CSS or JS.
 - [ ] **Convert `client.js` to `client.ts`** — Move the full codebase to TypeScript (compiled with `tsc` to a gitignored `dist/` or type-stripped in memory at startup).
 
