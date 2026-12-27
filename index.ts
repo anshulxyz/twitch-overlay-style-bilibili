@@ -1,6 +1,6 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { WebSocketServer, type WebSocket as WsClient } from "ws";
 
 const CHANNEL = process.env.CHANNEL?.trim().toLowerCase();
@@ -59,26 +59,66 @@ function broadcast(user: string, msg: string) {
   }
 }
 
+const RECURRING_FILE = "recurring.json";
+const RECURRING_PATH = `./${RECURRING_FILE}`;
 const recurringTimers: ReturnType<typeof setInterval>[] = [];
+let recurringWatcher: FSWatcher | undefined;
+let recurringReloadTimer: ReturnType<typeof setTimeout> | undefined;
 
-function startRecurringMessages() {
-  const recurringFile = "./recurring.json";
-  if (!existsSync(recurringFile)) return;
+function clearRecurringTimers() {
+  for (const timer of recurringTimers) {
+    clearInterval(timer);
+  }
+  recurringTimers.length = 0;
+}
 
+function loadRecurringMessages(isReload = false) {
+  if (!existsSync(RECURRING_PATH)) {
+    if (isReload && recurringTimers.length > 0) {
+      clearRecurringTimers();
+      console.log(`⏱️ Stopped recurring messages (${RECURRING_PATH} removed)`);
+    }
+    return;
+  }
+
+  let parsed: unknown;
   try {
-    const items = JSON.parse(readFileSync(recurringFile, "utf8"));
-    let count = 0;
-    for (const item of items) {
-      if (item?.text && typeof item.duration === "number" && item.duration > 0) {
-        recurringTimers.push(setInterval(() => broadcast("⚠️", item.text), item.duration));
-        count++;
-      }
-    }
-    if (count > 0) {
-      console.log(`⏱️ Started ${count} recurring messages from ${recurringFile}`);
-    }
+    parsed = JSON.parse(readFileSync(RECURRING_PATH, "utf8"));
   } catch (err) {
-    console.error("Failed to load recurring messages:", err);
+    console.error("Failed to parse recurring messages (keeping previous schedule):", err);
+    return;
+  }
+
+  if (!Array.isArray(parsed)) {
+    console.error("Failed to load recurring messages: expected a JSON array (keeping previous schedule)");
+    return;
+  }
+
+  clearRecurringTimers();
+  for (const item of parsed) {
+    if (item?.text && typeof item.duration === "number" && item.duration > 0) {
+      recurringTimers.push(setInterval(() => broadcast("⚠️", item.text), item.duration));
+    }
+  }
+
+  const verb = isReload ? "Reloaded" : "Started";
+  console.log(`⏱️ ${verb} ${recurringTimers.length} recurring messages from ${RECURRING_PATH}`);
+}
+
+function watchRecurringMessages() {
+  try {
+    recurringWatcher = watch(".", (_event, filename) => {
+      if (filename !== RECURRING_FILE) return;
+      clearTimeout(recurringReloadTimer);
+      recurringReloadTimer = setTimeout(() => {
+        if (!shuttingDown) loadRecurringMessages(true);
+      }, 150);
+    });
+    recurringWatcher.on("error", (err) => {
+      console.error("Failed to watch recurring messages:", err);
+    });
+  } catch (err) {
+    console.error("Failed to watch recurring messages:", err);
   }
 }
 
@@ -100,7 +140,8 @@ if (indexHtml) {
   STATIC_ASSETS.set("/index.html", indexHtml);
 }
 
-startRecurringMessages();
+loadRecurringMessages();
+watchRecurringMessages();
 
 const server = http.createServer((req, res) => {
   const { pathname } = new URL(req.url ?? "/", `http://localhost:${PORT}`);
@@ -221,10 +262,9 @@ function shutdown(signal: string) {
   console.log(`\n🛑 Received ${signal}, shutting down...`);
 
   clearTimeout(ircReconnectTimer);
-  for (const timer of recurringTimers) {
-    clearInterval(timer);
-  }
-  recurringTimers.length = 0;
+  clearTimeout(recurringReloadTimer);
+  recurringWatcher?.close();
+  clearRecurringTimers();
 
   if (currentIrcSocket && currentIrcSocket.readyState !== WebSocket.CLOSED) {
     currentIrcSocket.close();
