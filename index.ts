@@ -1,15 +1,18 @@
-import { type ServerWebSocket } from "bun";
+import http from "node:http";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { WebSocketServer, type WebSocket as WsClient } from "ws";
 
 const CHANNEL = process.env.CHANNEL?.trim().toLowerCase();
 if (!CHANNEL) {
-  console.error("Error: CHANNEL environment variable is required (e.g., CHANNEL=your_channel bun run index.ts)");
+  console.error("Error: CHANNEL environment variable is required (e.g., CHANNEL=your_channel npm start)");
   process.exit(1);
 }
 
 const PORT = Number(process.env.PORT) || 3000;
 const SOUND_FILE = "click.mp3";
 const SOUND_PLAYER = process.platform === "darwin" ? "afplay" : "aplay";
-const HAS_SOUND_FILE = await Bun.file(SOUND_FILE).exists();
+const HAS_SOUND_FILE = existsSync(SOUND_FILE);
 
 if (!HAS_SOUND_FILE) {
   console.warn(`Warning: ${SOUND_FILE} not found; sound alerts are disabled.`);
@@ -18,33 +21,37 @@ if (!HAS_SOUND_FILE) {
 function playSound() {
   if (!HAS_SOUND_FILE) return;
   try {
-    Bun.spawn([SOUND_PLAYER, SOUND_FILE], {
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
+    const child = spawn(SOUND_PLAYER, [SOUND_FILE], {
+      stdio: "ignore",
+      detached: true,
     });
+    child.on("error", (err) => {
+      console.error("Failed to play sound:", err);
+    });
+    child.unref();
   } catch (err) {
     console.error("Failed to play sound:", err);
   }
 }
 
-const clients = new Set<ServerWebSocket<unknown>>();
+const clients = new Set<WsClient>();
 
 function broadcast(user: string, msg: string) {
   if (clients.size === 0) return;
   const payload = JSON.stringify({ user, msg });
   for (const client of clients) {
-    client.send(payload);
+    if (client.readyState === client.OPEN) {
+      client.send(payload);
+    }
   }
 }
 
-async function startRecurringMessages() {
+function startRecurringMessages() {
   const recurringFile = "./recurring.json";
-  try {
-    const file = Bun.file(recurringFile);
-    if (!(await file.exists())) return;
+  if (!existsSync(recurringFile)) return;
 
-    const items = await file.json();
+  try {
+    const items = JSON.parse(readFileSync(recurringFile, "utf8"));
     let count = 0;
     for (const item of items) {
       if (item?.text && typeof item.duration === "number" && item.duration > 0) {
@@ -60,7 +67,7 @@ async function startRecurringMessages() {
   }
 }
 
-const STATIC_ASSETS = new Map<string, { body: ArrayBuffer; contentType: string }>();
+const STATIC_ASSETS = new Map<string, { body: Buffer; contentType: string }>();
 const ASSET_FILES: Array<[route: string, path: string, contentType: string]> = [
   ["/", "./index.html", "text/html; charset=utf-8"],
   ["/index.css", "./index.css", "text/css; charset=utf-8"],
@@ -69,7 +76,7 @@ const ASSET_FILES: Array<[route: string, path: string, contentType: string]> = [
 
 for (const [route, path, contentType] of ASSET_FILES) {
   STATIC_ASSETS.set(route, {
-    body: await Bun.file(path).arrayBuffer(),
+    body: readFileSync(path),
     contentType,
   });
 }
@@ -80,43 +87,49 @@ if (indexHtml) {
 
 startRecurringMessages();
 
-Bun.serve({
-  port: PORT,
-  fetch(req, server) {
-    const { pathname } = new URL(req.url);
+const server = http.createServer((req, res) => {
+  const { pathname } = new URL(req.url ?? "/", `http://localhost:${PORT}`);
+  const asset = STATIC_ASSETS.get(pathname);
+  if (asset) {
+    res.writeHead(200, {
+      "Content-Type": asset.contentType,
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+    });
+    res.end(asset.body);
+    return;
+  }
 
-    if (pathname === "/ws") {
-      return server.upgrade(req)
-        ? undefined
-        : new Response("Upgrade failed", { status: 400 });
-    }
-
-    const asset = STATIC_ASSETS.get(pathname);
-    if (asset) {
-      return new Response(asset.body, {
-        headers: {
-          "Content-Type": asset.contentType,
-          "Cache-Control": "no-store, no-cache, must-revalidate",
-        },
-      });
-    }
-
-    return new Response("Not Found", { status: 404 });
-  },
-  websocket: {
-    open(ws) {
-      clients.add(ws);
-      console.log(`🔌 Browser client connected. Total clients: ${clients.size}`);
-    },
-    close(ws) {
-      clients.delete(ws);
-      console.log(`🔌 Browser client disconnected. Total clients: ${clients.size}`);
-    },
-    message() {},
-  },
+  res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+  res.end("Not Found");
 });
 
-console.log(`🚀 Live Bilibili Danmaku view is running at: http://localhost:${PORT}`);
+const wss = new WebSocketServer({ noServer: true });
+
+server.on("upgrade", (req, socket, head) => {
+  const { pathname } = new URL(req.url ?? "/", `http://localhost:${PORT}`);
+  if (pathname !== "/ws") {
+    socket.destroy();
+    return;
+  }
+
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.emit("connection", ws, req);
+  });
+});
+
+wss.on("connection", (ws) => {
+  clients.add(ws);
+  console.log(`🔌 Browser client connected. Total clients: ${clients.size}`);
+
+  ws.on("close", () => {
+    clients.delete(ws);
+    console.log(`🔌 Browser client disconnected. Total clients: ${clients.size}`);
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`🚀 Live Bilibili Danmaku view is running at: http://localhost:${PORT}`);
+});
 
 const IRC_RECONNECT_MS = 3000;
 let ircReconnectTimer: ReturnType<typeof setTimeout> | undefined;
