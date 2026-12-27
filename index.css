@@ -103,6 +103,11 @@ body.transparent #danmaku-container {
   box-shadow: 0 0 8px #ff3b30;
 }
 
+.pulse-dot.waiting {
+  background-color: #ff9f0a;
+  box-shadow: 0 0 8px #ff9f0a;
+}
+
 .pulse-dot.connected {
   background-color: #34c759;
   box-shadow: 0 0 8px #34c759;

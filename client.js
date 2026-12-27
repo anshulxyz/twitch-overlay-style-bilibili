@@ -116,23 +116,39 @@ const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 const wsUrl = `${wsProtocol}//${window.location.host}/ws`;
 let reconnectTimer;
 
+function setStatus(text, state) {
+  statusText.textContent = text;
+  pulseDot.classList.remove('connected', 'waiting');
+  if (state) pulseDot.classList.add(state);
+}
+
+function updateIrcStatus(irc) {
+  if (irc === 'connected') {
+    setStatus('Connected to Twitch', 'connected');
+  } else if (irc === 'connecting') {
+    setStatus('Connecting to Twitch...', 'waiting');
+  } else {
+    setStatus('Twitch IRC disconnected');
+  }
+}
+
 function connectWebSocket() {
   clearTimeout(reconnectTimer);
-  statusText.textContent = 'Connecting...';
-  pulseDot.classList.remove('connected');
+  setStatus('Connecting...');
 
   const socket = new WebSocket(wsUrl);
 
   socket.onopen = () => {
-    statusText.textContent = 'Connected to Stream';
-    pulseDot.classList.add('connected');
+    setStatus('Waiting for Twitch...', 'waiting');
     console.log('Connected to local Twitch relayer');
   };
 
   socket.onmessage = (event) => {
     try {
       const data = JSON.parse(event.data);
-      if (data.user && data.msg) {
+      if (data.type === 'status') {
+        updateIrcStatus(data.irc);
+      } else if (data.user && data.msg) {
         spawnDanmaku(data.user, data.msg);
       }
     } catch (err) {
@@ -141,8 +157,7 @@ function connectWebSocket() {
   };
 
   socket.onclose = () => {
-    statusText.textContent = 'Reconnecting...';
-    pulseDot.classList.remove('connected');
+    setStatus('Reconnecting...');
     console.log('Socket closed. Retrying in 3 seconds...');
     clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(connectWebSocket, 3000);

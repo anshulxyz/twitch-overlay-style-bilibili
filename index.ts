@@ -36,6 +36,19 @@ function playSound() {
 
 const clients = new Set<WsClient>();
 
+let ircState: "connecting" | "connected" | "disconnected" = "connecting";
+
+function broadcastStatus(state: typeof ircState) {
+  ircState = state;
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({ type: "status", irc: state });
+  for (const client of clients) {
+    if (client.readyState === client.OPEN) {
+      client.send(payload);
+    }
+  }
+}
+
 function broadcast(user: string, msg: string) {
   if (clients.size === 0) return;
   const payload = JSON.stringify({ user, msg });
@@ -120,6 +133,7 @@ server.on("upgrade", (req, socket, head) => {
 wss.on("connection", (ws) => {
   clients.add(ws);
   console.log(`🔌 Browser client connected. Total clients: ${clients.size}`);
+  ws.send(JSON.stringify({ type: "status", irc: ircState }));
 
   ws.on("close", () => {
     clients.delete(ws);
@@ -162,12 +176,14 @@ function handleIrcLine(line: string, socket: WebSocket) {
 
 function connectTwitchIrc() {
   clearTimeout(ircReconnectTimer);
+  broadcastStatus("connecting");
   const socket = new WebSocket("wss://irc-ws.chat.twitch.tv:443");
 
   socket.addEventListener("open", () => {
     socket.send("PASS SCHMOOPIE");
     socket.send("NICK justinfan12345");
     socket.send(`JOIN #${CHANNEL}`);
+    broadcastStatus("connected");
     console.log(`🔊 Monitoring #${CHANNEL} with sound alerts enabled!`);
   });
 
@@ -179,6 +195,7 @@ function connectTwitchIrc() {
   });
 
   socket.addEventListener("close", () => {
+    broadcastStatus("disconnected");
     console.warn(`Twitch IRC disconnected. Reconnecting in ${IRC_RECONNECT_MS / 1000}s...`);
     clearTimeout(ircReconnectTimer);
     ircReconnectTimer = setTimeout(connectTwitchIrc, IRC_RECONNECT_MS);
