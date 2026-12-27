@@ -14,7 +14,7 @@ Candidate improvements that fit `twitch-chat-alert`'s lean, read-only design.
 
 - [ ] **Sound alert cooldown / burst throttling** — Add an optional `SOUND_COOLDOWN_MS` (e.g., `250`) to prevent overlapping `afplay`/`aplay` processes and audio clipping during raids or hype bursts.
 - [ ] **Command, bot, and spam filtering** — Optional ignore list (`IGNORE_USERS=nightbot,streamelements`), skipping `!commands`, or stripping URLs/excessive repeats from the overlay.
-- [ ] **Hot-reload `recurring.json`** — Watch `recurring.json` with `fs.watch` so stream reminders can be updated without restarting the server.
+- [x] **Hot-reload `recurring.json`** — Watch `recurring.json` with `fs.watch` so stream reminders can be updated without restarting the server.
 
 ## Developer & Operator Experience
 
