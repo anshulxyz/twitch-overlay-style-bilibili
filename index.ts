@@ -49,14 +49,84 @@ function broadcastStatus(state: typeof ircState) {
   }
 }
 
-function broadcast(user: string, msg: string) {
+type EmoteSpan = { id: string; start: number; end: number };
+type ChatMeta = {
+  color?: string;
+  badges?: string[];
+  emotes?: EmoteSpan[];
+};
+type ParsedTags = {
+  displayName?: string;
+  color?: string;
+  badges: string[];
+  emotes: EmoteSpan[];
+};
+
+const DISPLAY_BADGES = new Set(["broadcaster", "moderator", "vip", "subscriber"]);
+
+function broadcast(user: string, msg: string, meta?: ChatMeta) {
   if (clients.size === 0) return;
-  const payload = JSON.stringify({ user, msg });
+  const payload: { user: string; msg: string; color?: string; badges?: string[]; emotes?: EmoteSpan[] } = {
+    user,
+    msg,
+  };
+  if (meta?.color) payload.color = meta.color;
+  if (meta?.badges?.length) payload.badges = meta.badges;
+  if (meta?.emotes?.length) payload.emotes = meta.emotes;
+
+  const serialized = JSON.stringify(payload);
   for (const client of clients) {
     if (client.readyState === client.OPEN) {
-      client.send(payload);
+      client.send(serialized);
     }
   }
+}
+
+function parseIrcTags(tagsPart: string): ParsedTags {
+  const result: ParsedTags = { badges: [], emotes: [] };
+
+  for (const tag of tagsPart.split(";")) {
+    const eqIdx = tag.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = tag.slice(0, eqIdx);
+    const value = tag.slice(eqIdx + 1);
+    if (!value) continue;
+
+    if (key === "display-name") {
+      result.displayName = value;
+    } else if (key === "color") {
+      if (/^#[0-9a-f]{6}$/i.test(value)) {
+        result.color = value;
+      }
+    } else if (key === "badges") {
+      for (const entry of value.split(",")) {
+        const name = entry.split("/")[0];
+        if (name && DISPLAY_BADGES.has(name)) {
+          result.badges.push(name);
+        }
+      }
+    } else if (key === "emotes") {
+      for (const entry of value.split("/")) {
+        const colonIdx = entry.indexOf(":");
+        if (colonIdx <= 0) continue;
+        const id = entry.slice(0, colonIdx);
+        if (!/^[A-Za-z0-9_-]+$/.test(id)) continue;
+
+        for (const range of entry.slice(colonIdx + 1).split(",")) {
+          const dashIdx = range.indexOf("-");
+          if (dashIdx <= 0) continue;
+          const start = Number(range.slice(0, dashIdx));
+          const end = Number(range.slice(dashIdx + 1));
+          if (Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end >= start) {
+            result.emotes.push({ id, start, end });
+          }
+        }
+      }
+      result.emotes.sort((a, b) => a.start - b.start);
+    }
+  }
+
+  return result;
 }
 
 const RECURRING_FILE = "recurring.json";
@@ -201,22 +271,40 @@ function handleIrcLine(line: string, socket: WebSocket) {
     return;
   }
 
-  // Standard anonymous Twitch IRC format: ":user!user@user.tmi.twitch.tv PRIVMSG #channel :message"
-  const privmsgIdx = line.indexOf(" PRIVMSG ");
+  // Twitch IRCv3 format (with optional leading @tags):
+  // "@...;emotes=25:0-4;... :user!user@user.tmi.twitch.tv PRIVMSG #channel :message"
+  let tagsPart = "";
+  let messageLine = line;
+  if (line.startsWith("@")) {
+    const tagEndIdx = line.indexOf(" ");
+    if (tagEndIdx === -1) return;
+    tagsPart = line.slice(1, tagEndIdx);
+    messageLine = line.slice(tagEndIdx + 1);
+  }
+
+  const privmsgIdx = messageLine.indexOf(" PRIVMSG ");
   if (privmsgIdx === -1) return;
 
-  const prefix = line.slice(0, privmsgIdx);
-  const rest = line.slice(privmsgIdx + 9);
+  const prefix = messageLine.slice(0, privmsgIdx);
+  const rest = messageLine.slice(privmsgIdx + 9);
   const msgIdx = rest.indexOf(" :");
   if (msgIdx === -1) return;
 
   const bangIdx = prefix.indexOf("!");
-  const user = bangIdx > 1 ? prefix.slice(1, bangIdx) : "User";
-  const cleanMsg = rest.slice(msgIdx + 2).trim();
+  const login = bangIdx > 1 ? prefix.slice(1, bangIdx) : "User";
+  const tags = tagsPart ? parseIrcTags(tagsPart) : undefined;
+  const user = tags?.displayName || login;
+  const rawMsg = rest.slice(msgIdx + 2);
+  const emotes = tags?.emotes ?? [];
+  const cleanMsg = emotes.length > 0 ? rawMsg.trimEnd() : rawMsg.trim();
 
   playSound();
   console.log(`[${new Date().toLocaleTimeString()}] ${user}: ${cleanMsg}`);
-  broadcast(user, cleanMsg);
+  broadcast(user, cleanMsg, {
+    color: tags?.color,
+    badges: tags?.badges,
+    emotes,
+  });
 }
 
 function connectTwitchIrc() {
@@ -227,6 +315,7 @@ function connectTwitchIrc() {
   currentIrcSocket = socket;
 
   socket.addEventListener("open", () => {
+    socket.send("CAP REQ :twitch.tv/tags");
     socket.send("PASS SCHMOOPIE");
     socket.send("NICK justinfan12345");
     socket.send(`JOIN #${CHANNEL}`);
