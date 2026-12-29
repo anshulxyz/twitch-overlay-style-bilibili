@@ -125,24 +125,92 @@ function allocateLane(estWidth, durationMs, speed) {
   return bestLane;
 }
 
-function spawnDanmaku(user, msg) {
+function appendMessageWithEmotes(parent, msg, emotes) {
+  if (!Array.isArray(emotes) || emotes.length === 0) {
+    parent.appendChild(document.createTextNode(msg));
+    return;
+  }
+
+  // Twitch emote indices are Unicode code point offsets, so split with Array.from
+  const chars = Array.from(msg);
+  let cursor = 0;
+
+  for (const emote of emotes) {
+    if (!emote || typeof emote.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(emote.id)) continue;
+    const start = emote.start;
+    const end = emote.end;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < cursor || end < start || start >= chars.length) {
+      continue;
+    }
+
+    if (start > cursor) {
+      parent.appendChild(document.createTextNode(chars.slice(cursor, start).join('')));
+    }
+
+    const emoteName = chars.slice(start, end + 1).join('');
+    const img = document.createElement('img');
+    img.className = 'danmaku-emote';
+    img.src = `https://static-cdn.jtvnw.net/emoticons/v2/${emote.id}/default/dark/2.0`;
+    img.alt = emoteName;
+    img.decoding = 'async';
+    parent.appendChild(img);
+
+    cursor = end + 1;
+  }
+
+  if (cursor < chars.length) {
+    parent.appendChild(document.createTextNode(chars.slice(cursor).join('')));
+  }
+}
+
+const BADGE_LABELS = {
+  broadcaster: 'LIVE',
+  moderator: 'MOD',
+  vip: 'VIP',
+  subscriber: 'SUB',
+};
+
+function appendBadges(parent, badges) {
+  if (!Array.isArray(badges) || badges.length === 0) return 0;
+  let added = 0;
+  for (const badge of badges) {
+    const label = BADGE_LABELS[badge];
+    if (!label) continue;
+    const pill = document.createElement('span');
+    pill.className = `danmaku-badge badge-${badge}`;
+    pill.textContent = label;
+    parent.appendChild(pill);
+    added++;
+  }
+  return added;
+}
+
+function spawnDanmaku(user, msg, options = {}) {
+  const { color, badges, emotes } = options;
   const danmaku = document.createElement('div');
   danmaku.className = 'danmaku-item';
 
+  const badgeCount = appendBadges(danmaku, badges);
+
   const userSpan = document.createElement('span');
   userSpan.className = 'user';
-  userSpan.style.color = getTwitchColor(user);
+  userSpan.style.color = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)
+    ? color
+    : getTwitchColor(user);
   userSpan.textContent = user;
 
   danmaku.appendChild(userSpan);
-  danmaku.appendChild(document.createTextNode(`: ${msg}`));
+  danmaku.appendChild(document.createTextNode(': '));
+  appendMessageWithEmotes(danmaku, msg, emotes);
 
   // Longer messages travel slightly faster to clear the screen
   const lengthFactor = Math.min(msg.length / 50, 1.5);
   const durationMs = (Math.max(12.0, BASE_DURATION_SEC - lengthFactor * 4.0) / SPEED_MULTIPLIER) * 1000;
 
-  // Estimate width from character count to keep animations layout-read-free
-  const estWidth = Math.max(120, (user.length + msg.length + 2) * AVG_CHAR_WIDTH_PX);
+  // Estimate width from character count (plus badges and inline emotes) to keep animations layout-read-free
+  const badgeWidthBonus = badgeCount * 46;
+  const emoteWidthBonus = Array.isArray(emotes) ? emotes.length * 24 : 0;
+  const estWidth = Math.max(120, (user.length + msg.length + 2) * AVG_CHAR_WIDTH_PX + badgeWidthBonus + emoteWidthBonus);
   const speed = (viewportWidth + estWidth) / durationMs;
 
   const laneIndex = allocateLane(estWidth, durationMs, speed);
@@ -204,7 +272,11 @@ function connectWebSocket() {
       if (data.type === 'status') {
         updateIrcStatus(data.irc);
       } else if (data.user && data.msg) {
-        spawnDanmaku(data.user, data.msg);
+        spawnDanmaku(data.user, data.msg, {
+          color: data.color,
+          badges: data.badges,
+          emotes: data.emotes,
+        });
       }
     } catch (err) {
       console.error('Error reading WebSocket payload:', err);
