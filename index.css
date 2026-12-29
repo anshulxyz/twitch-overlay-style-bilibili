@@ -64,6 +64,44 @@ body.transparent #danmaku-container {
   -webkit-text-stroke: 0px transparent;
 }
 
+.danmaku-emote {
+  height: 1.25em;
+  width: auto;
+  vertical-align: -0.25em;
+  display: inline-block;
+  margin: 0 2px;
+}
+
+.danmaku-badge {
+  display: inline-block;
+  font-size: 0.5em;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  padding: 0.25em 0.45em;
+  border-radius: 4px;
+  margin-right: 6px;
+  vertical-align: 0.2em;
+  -webkit-text-stroke: 0px transparent;
+}
+
+.badge-broadcaster {
+  background-color: #e91916;
+}
+
+.badge-moderator {
+  background-color: #00ad03;
+}
+
+.badge-vip {
+  background-color: #e005b9;
+}
+
+.badge-subscriber {
+  background-color: #9146ff;
+}
+
 /* Control Overlay at the bottom */
 #control-overlay {
   position: absolute;
