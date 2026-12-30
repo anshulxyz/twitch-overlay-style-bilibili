@@ -84,6 +84,19 @@ Add an array of objects with `text` and `duration` (in milliseconds):
 2. Set the URL to `http://localhost:3000?obs=true`.
 3. Match the width and height to your canvas (e.g., `1920` × `1080`).
 
+### Overlay URL Query Parameters
+
+| Parameter | Example | Default | Description |
+| --- | --- | --- | --- |
+| `obs` / `transparent` | `?obs=true` | `false` | Hide control bar and use full canvas height |
+| `speed` | `?speed=1.5` | `1.25` | Scroll speed multiplier (`>1` faster, `<1` slower) |
+| `fontSize` | `?fontSize=24` | `32px` | Chat font size (scales lane height proportionally for `px` values) |
+| `opacity` | `?opacity=0.9` | `1` | Overlay message opacity (`0.05`–`1`) |
+| `maxLanes` | `?maxLanes=8` | Auto | Maximum number of simultaneous vertical lanes |
+| `textColor` | `?textColor=ffffff` | `#ffff00` | Message text color (CSS color or hex without `#`) |
+| `outlineColor` | `?outlineColor=000000` | `#ffffff` | Outline color (auto-sets width to `3px` if omitted; `none` disables) |
+| `outlineWidth` | `?outlineWidth=2` | `0px` | Outline thickness (number in `px` or CSS length) |
+
 ## Project Structure
 
 - `index.ts` — Node.js HTTP/`ws` WebSocket server, Twitch IRC client (auto-reconnects every 3s), sound playback, and recurring message scheduler
