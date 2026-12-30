@@ -8,26 +8,40 @@ const pulseDot = document.querySelector('.pulse-dot');
 const testBtn = document.getElementById('test-btn');
 const controlOverlay = document.getElementById('control-overlay');
 
-// Check URL parameters for OBS / transparent mode and outline customization
+// Check URL parameters for OBS / transparent mode and visual customization
 const urlParams = new URLSearchParams(window.location.search);
+const rootStyle = document.documentElement.style;
 const isObsMode = urlParams.get('transparent') === 'true' || urlParams.get('obs') === 'true';
 if (isObsMode) {
   document.body.classList.add('transparent');
   controlOverlay.style.display = 'none';
 }
 
+function normalizeColor(raw) {
+  const value = raw?.trim();
+  if (!value) return null;
+  return /^[0-9a-f]{3,8}$/i.test(value) ? `#${value}` : value;
+}
+
+function parsePositiveNumber(raw) {
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+const textColor = normalizeColor(urlParams.get('textColor'));
+if (textColor) {
+  rootStyle.setProperty('--text-primary', textColor);
+}
+
 const outlineColorParam = urlParams.get('outlineColor')?.trim();
 const outlineWidthParam = urlParams.get('outlineWidth')?.trim();
 if (outlineColorParam) {
   if (outlineColorParam.toLowerCase() === 'none') {
-    document.documentElement.style.setProperty('--outline-width', '0px');
+    rootStyle.setProperty('--outline-width', '0px');
   } else {
-    const color = /^[0-9a-f]{3,8}$/i.test(outlineColorParam)
-      ? `#${outlineColorParam}`
-      : outlineColorParam;
-    document.documentElement.style.setProperty('--outline-color', color);
+    rootStyle.setProperty('--outline-color', normalizeColor(outlineColorParam));
     if (!outlineWidthParam) {
-      document.documentElement.style.setProperty('--outline-width', '3px');
+      rootStyle.setProperty('--outline-width', '3px');
     }
   }
 }
@@ -36,8 +50,30 @@ if (outlineWidthParam) {
   const width = /^\d+(\.\d+)?$/.test(outlineWidthParam)
     ? `${outlineWidthParam}px`
     : outlineWidthParam;
-  document.documentElement.style.setProperty('--outline-width', width);
+  rootStyle.setProperty('--outline-width', width);
 }
+
+const fontSizeParam = urlParams.get('fontSize')?.trim();
+let fontSizePx = 32;
+if (fontSizeParam) {
+  if (/^\d+(\.\d+)?$/.test(fontSizeParam)) {
+    fontSizePx = Math.max(10, Number(fontSizeParam));
+    rootStyle.setProperty('--font-size', `${fontSizePx}px`);
+  } else {
+    rootStyle.setProperty('--font-size', fontSizeParam);
+    const pxMatch = fontSizeParam.match(/^(\d+(?:\.\d+)?)px$/i);
+    if (pxMatch) fontSizePx = Math.max(10, Number(pxMatch[1]));
+  }
+}
+
+const opacityParam = parsePositiveNumber(urlParams.get('opacity'));
+if (opacityParam !== null) {
+  rootStyle.setProperty('--danmaku-opacity', String(Math.min(1, Math.max(0.05, opacityParam))));
+}
+
+const SPEED_MULTIPLIER = parsePositiveNumber(urlParams.get('speed')) ?? 1.25; // >1 is faster, <1 is slower
+const maxLanesParam = parsePositiveNumber(urlParams.get('maxLanes'));
+const maxLanes = maxLanesParam !== null ? Math.max(1, Math.floor(maxLanesParam)) : Infinity;
 
 // Memoized HSL username colors for high visibility on dark backgrounds
 const colorCache = new Map();
@@ -55,10 +91,9 @@ function getTwitchColor(username) {
 }
 
 // Danmaku lane management (avoids horizontal and vertical overlap)
-const LANE_HEIGHT = 50; // 32px font * 1.2 line-height + vertical breathing room
+const LANE_HEIGHT = Math.ceil(fontSizePx * 1.56); // ~50px at 32px font for breathing room
 const HORIZONTAL_GAP_PX = 64;
-const AVG_CHAR_WIDTH_PX = 20;
-const SPEED_MULTIPLIER = 1.25; // >1 is faster, <1 is slower
+const AVG_CHAR_WIDTH_PX = Math.ceil(fontSizePx * 0.625); // ~20px at 32px font
 const BASE_DURATION_SEC = 20.0;
 let viewportWidth = window.innerWidth;
 let totalLanes = 10;
@@ -67,7 +102,8 @@ const lanes = []; // { exitAt: number, tailClearAt: number, speed: number }
 function updateLayout() {
   viewportWidth = window.innerWidth;
   const containerHeight = container.clientHeight || window.innerHeight * (isObsMode ? 1 : 0.85);
-  totalLanes = Math.max(3, Math.floor(containerHeight / LANE_HEIGHT));
+  const fitLanes = Math.max(1, Math.floor(containerHeight / LANE_HEIGHT));
+  totalLanes = Math.min(fitLanes, maxLanes);
 
   while (lanes.length < totalLanes) {
     lanes.push({ exitAt: 0, tailClearAt: 0, speed: 0 });

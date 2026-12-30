@@ -6,6 +6,8 @@
   --font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --bg-color: transparent;
   --text-primary: #ffff00;
+  --font-size: 32px;
+  --danmaku-opacity: 1;
   --outline-color: #ffffff;
   --outline-width: 0px;
   --glass-bg: rgba(255, 255, 255, 0.05);
@@ -49,8 +51,9 @@ body.transparent #danmaku-container {
   position: absolute;
   white-space: nowrap;
   font-weight: 700;
-  font-size: 2rem;
+  font-size: var(--font-size);
   line-height: 1.2;
+  opacity: var(--danmaku-opacity);
   will-change: transform;
   pointer-events: none;
 
